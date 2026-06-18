@@ -1,0 +1,37 @@
+name: appplayer_secure
+description: AppPlayer security library (merged) — domain-neutral primitives (SIGN/STORE/CRYPTO/TRUST/AUDIT/MAUTH/BIO) + AppPlayer domain layer (roles/events/facade).
+version: 0.1.0
+homepage: https://app-appplayer.github.io/makemind
+repository: https://github.com/app-appplayer/appplayer_secure
+issue_tracker: https://github.com/app-appplayer/appplayer_secure/issues
+
+topics:
+  - security
+  - appplayer
+  - crypto
+  - signature
+  - flutter
+
+
+environment:
+  sdk: ^3.7.0
+  flutter: ">=3.10.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cryptography: ^2.7.0
+  crypto: ^3.0.0                    # sync SHA-256/512
+  blake3_dart: ^1.0.0               # pure-Dart BLAKE3 (audit hash chain + FR-CRYPTO-004)
+  flutter_secure_storage: ^9.2.3
+  local_auth: ^2.3.0
+  http: ^1.2.0
+  meta: ^1.15.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  test: ^1.25.0
+
+flutter:
