@@ -31,6 +31,7 @@ export 'src/roles/root_cas.dart';
 export 'src/roles/dev_root_cas.dart';
 export 'src/identity/local_identity_store.dart';
 export 'src/crypto/at_rest_sealer.dart';
+export 'src/crypto/passphrase_sealer.dart';
 export 'src/events/events.dart';
 export 'src/facade/appplayer_secure.dart';
 export 'src/facade/signature_entry.dart';
