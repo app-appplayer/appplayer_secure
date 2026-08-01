@@ -6,24 +6,35 @@ library appplayer_secure.facade;
 
 import 'package:meta/meta.dart';
 import 'package:appplayer_secure/appplayer_secure.dart' as sec;
-import 'package:appplayer_secure/src/signature/signature_verifier.dart'
+import 'package:appplayer_secure_core/src/signature/signature_verifier.dart'
     as sigbase;
-import 'package:appplayer_secure/src/audit/default_audit_logger.dart';
 import 'package:appplayer_secure/src/biometric/default_biometric_adapter.dart';
-import 'package:appplayer_secure/src/cryptography/default_crypto_provider.dart';
-import 'package:appplayer_secure/src/mutual_auth/default_mutual_auth.dart';
 import 'package:appplayer_secure/src/secure_storage/flutter_secure_storage_backend.dart';
-import 'package:appplayer_secure/src/secure_storage/in_memory_secure_storage.dart';
-import 'package:appplayer_secure/src/signature/default_signature_verifier.dart';
-import 'package:appplayer_secure/src/trust_chain/in_memory_trust_chain_validator.dart';
 
-import '../crypto/at_rest_sealer.dart';
-import '../events/events.dart';
+import 'package:appplayer_secure_core/appplayer_secure_core.dart';
+
 import '../roles/root_cas.dart';
-import '../roles/signature_role.dart';
-import '../roles/signer_role.dart';
-import '../roles/trust_role.dart';
-import 'signature_entry.dart';
+
+/// Builds the [sec.MutualAuth] the facade will hold.
+///
+/// The handshake implementation is not part of this package — admitting a
+/// security device is public (it is the MCP security scheme), the session
+/// layered on top of it is not. `appplayer_secure_mauth` ships it separately
+/// and is not published, so a host that needs mutual auth depends on that
+/// package and passes its constructor here.
+///
+/// The facade builds `crypto` and `trust` itself, so it hands them to the
+/// factory rather than asking the caller to construct a matching pair — two
+/// providers where the code assumes one is the kind of mismatch that only
+/// shows up mid-handshake.
+typedef MutualAuthFactory =
+    sec.MutualAuth Function({
+      required sec.CryptoProvider crypto,
+      required sec.TrustChainValidator trust,
+      required sec.KeyMaterial localPrivate,
+      required sec.Certificate localCert,
+      required Duration sessionTtl,
+    });
 
 class AppPlayerSecure {
   final sec.SignatureVerifier _sign;
@@ -92,6 +103,7 @@ class AppPlayerSecure {
     required AppPlayerRootCAs rootCAs,
     required sec.KeyMaterial localPrivate,
     required sec.Certificate localCert,
+    MutualAuthFactory? mauthFactory,
   }) async {
     final crypto = DefaultCryptoProvider();
     final trust = InMemoryTrustChainValidator();
@@ -102,15 +114,39 @@ class AppPlayerSecure {
       crypto: crypto,
       trust: trust,
       audit: DefaultAuditLogger(crypto, InMemoryLocalSink()),
-      mauth: DefaultMutualAuth(
+      mauth: _buildMauth(
+        mauthFactory,
         crypto: crypto,
         trust: trust,
         localPrivate: localPrivate,
         localCert: localCert,
+        sessionTtl: const Duration(minutes: 15),
       ),
       bio: DefaultBiometricAdapter(),
     );
   }
+
+  /// Resolves the mutual-auth slot.
+  ///
+  /// With no factory the slot is [sec.UnavailableMutualAuth], which throws on
+  /// every operation. It does not return an empty session — a host without the
+  /// handshake package must fail at the call, not appear to authenticate.
+  static sec.MutualAuth _buildMauth(
+    MutualAuthFactory? factory, {
+    required sec.CryptoProvider crypto,
+    required sec.TrustChainValidator trust,
+    required sec.KeyMaterial localPrivate,
+    required sec.Certificate localCert,
+    required Duration sessionTtl,
+  }) =>
+      factory?.call(
+        crypto: crypto,
+        trust: trust,
+        localPrivate: localPrivate,
+        localCert: localCert,
+        sessionTtl: sessionTtl,
+      ) ??
+      const sec.UnavailableMutualAuth();
 
   /// **For production builds** convenience factory.
   ///
@@ -119,7 +155,8 @@ class AppPlayerSecure {
   /// - bio: `DefaultBiometricAdapter` (`local_auth` wrap — Face ID · Touch ID · Fingerprint · Windows Hello)
   /// - crypto: `DefaultCryptoProvider` (Ed25519 · X25519 · ChaCha20-Poly1305 · AES-GCM · SHA-256)
   /// - audit: `DefaultAuditLogger` with caller-provided sink (defaults to `InMemoryLocalSink` — SQLite recommended in production)
-  /// - mauth: `DefaultMutualAuth` (ECDH X25519 + HKDF session key)
+  /// - mauth: whatever [mauthFactory] builds, or `UnavailableMutualAuth` when
+  ///   none is given — the handshake implementation is not part of this package
   ///
   /// **Note**: the trust chain validator is currently `InMemoryTrustChainValidator` (fingerprint matching).
   /// A real X.509 chain validator can be supplied by the caller (`trustOverride` parameter).
@@ -132,6 +169,7 @@ class AppPlayerSecure {
     sec.LocalSink? auditLocalSinkOverride,
     sec.RemoteSink? auditRemoteSink,
     Duration? mauthSessionTtl,
+    MutualAuthFactory? mauthFactory,
   }) {
     final crypto = DefaultCryptoProvider();
     final trust = trustOverride ?? InMemoryTrustChainValidator();
@@ -147,7 +185,8 @@ class AppPlayerSecure {
         auditLocalSinkOverride ?? InMemoryLocalSink(),
         remote: auditRemoteSink,
       ),
-      mauth: DefaultMutualAuth(
+      mauth: _buildMauth(
+        mauthFactory,
         crypto: crypto,
         trust: trust,
         localPrivate: localPrivate,

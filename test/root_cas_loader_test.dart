@@ -5,7 +5,6 @@ import 'package:appplayer_secure/appplayer_secure.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:appplayer_secure/appplayer_secure.dart' as sec;
-import 'package:appplayer_secure/src/cryptography/default_crypto_provider.dart';
 
 /// JSON spec helper — returns fixed Ed25519 pubkey fixtures for the given roles.
 Future<Map<String, Object?>> _buildFixtureSpec(List<TrustRole> roles) async {

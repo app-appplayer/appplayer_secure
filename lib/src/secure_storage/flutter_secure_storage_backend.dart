@@ -12,7 +12,7 @@ library secure.secure_storage.flutter_backend;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart' as fss;
 
-import 'secure_storage.dart';
+import 'package:appplayer_secure_core/appplayer_secure_core.dart';
 
 /// Minimal surface to decouple from the flutter_secure_storage dependency.
 abstract class FlutterSecureStorageApi {

@@ -4,8 +4,7 @@ library secure.biometric.default_adapter;
 import 'package:local_auth/local_auth.dart' as la;
 import 'package:flutter/services.dart' show PlatformException;
 
-import '../error/sec_error.dart';
-import 'biometric_adapter.dart';
+import 'package:appplayer_secure_core/appplayer_secure_core.dart';
 
 class DefaultBiometricAdapter implements BiometricAdapter {
   final la.LocalAuthentication _auth = la.LocalAuthentication();

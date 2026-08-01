@@ -2,12 +2,6 @@ import 'dart:typed_data';
 
 import 'package:appplayer_secure/appplayer_secure.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:appplayer_secure/src/audit/default_audit_logger.dart';
-import 'package:appplayer_secure/src/cryptography/default_crypto_provider.dart';
-import 'package:appplayer_secure/src/signature/default_signature_verifier.dart';
-import 'package:appplayer_secure/src/trust_chain/in_memory_trust_chain_validator.dart';
-import 'package:appplayer_secure/src/mutual_auth/default_mutual_auth.dart';
-import 'package:appplayer_secure/src/biometric/default_biometric_adapter.dart';
 
 /// Test cert fixture.
 Certificate _fixtureCert(KeyMaterial pub, String fingerprint) {
@@ -35,19 +29,13 @@ Future<AppPlayerSecure> _buildSecureForTest() async {
     for (final role in TrustRole.values) role: testRoot,
   });
 
-  // Local (client) keypair — used by MAUTH and others
-  final localKp = await crypto.generateEd25519KeyPair();
-  final localCert = _fixtureCert(localKp.publicKey, 'fp-local');
-
   final storage = InMemorySecureStorage();
   final sign = DefaultSignatureVerifier(crypto, trust);
   final audit = DefaultAuditLogger(crypto, InMemoryLocalSink());
-  final mauth = DefaultMutualAuth(
-    crypto: crypto,
-    trust: trust,
-    localPrivate: localKp.privateKey,
-    localCert: localCert,
-  );
+  // The handshake implementation ships separately (appplayer_secure_mauth) and
+  // this suite exercises assembly and sealing, not a session — the slot holds
+  // the throwing stub so a test that started using it would fail loudly.
+  const mauth = UnavailableMutualAuth();
   final bio = DefaultBiometricAdapter();
 
   return AppPlayerSecure.init(
@@ -265,12 +253,7 @@ void main() {
           crypto: crypto,
           trust: trust,
           audit: DefaultAuditLogger(crypto, InMemoryLocalSink()),
-          mauth: DefaultMutualAuth(
-            crypto: crypto,
-            trust: trust,
-            localPrivate: kp.privateKey,
-            localCert: root,
-          ),
+          mauth: const UnavailableMutualAuth(),
           bio: DefaultBiometricAdapter(),
         );
         expect(await second.openBytes(sealed, context: 'p'), plain);
