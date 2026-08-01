@@ -21,6 +21,9 @@ dependencies:
   flutter:
     sdk: flutter
   appplayer_secure_core: ^0.1.0
+  # Used directly by src/roles/root_cas.dart. It resolved transitively through
+  # the core until now, which is not a dependency this package may rely on.
+  crypto: ^3.0.0
   flutter_secure_storage: ^9.2.3
   local_auth: ^2.3.0
   http: ^1.2.0
