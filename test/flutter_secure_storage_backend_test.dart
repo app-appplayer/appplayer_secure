@@ -31,6 +31,7 @@ class _InMemoryFssApi implements FlutterSecureStorageApi {
 }
 
 void main() {
+  _enumerationTests();
   late _InMemoryFssApi api;
   late FlutterSecureStorageBackend backend;
 
@@ -168,4 +169,185 @@ void main() {
       });
     },
   );
+}
+
+/// Fake whose `readAll` fails exactly the way the macOS login keychain does.
+///
+/// `SecItemCopyMatching` with `kSecMatchLimitAll` + `kSecReturnData` is
+/// rejected by a file-based keychain with `errSecParam` (-50). Single-key
+/// operations are unaffected, which is why only enumeration ever broke.
+class _NoEnumerationFssApi extends _InMemoryFssApi {
+  int readAllCalls = 0;
+
+  @override
+  Future<Map<String, String>> readAll() async {
+    readAllCalls++;
+    throw StateError(
+      'PlatformException(Unexpected security result code, Code: -50, '
+      'One or more parameters passed to a function were not valid.)',
+    );
+  }
+}
+
+/// Same failure as [_NoEnumerationFssApi], but every operation actually
+/// suspends. Interleaving is what makes an unserialized index observable.
+class _SlowNoEnumerationFssApi extends _NoEnumerationFssApi {
+  Future<void> _tick() => Future<void>.delayed(Duration.zero);
+
+  @override
+  Future<String?> read(String key) async {
+    await _tick();
+    return super.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    await _tick();
+    return super.write(key, value);
+  }
+}
+
+void _enumerationTests() {
+  group('key enumeration without readAll (macOS file-based keychain)', () {
+    test('listKeys works on a store that cannot enumerate', () async {
+      final api = _NoEnumerationFssApi();
+      final backend = FlutterSecureStorageBackend(api: api);
+
+      await backend.write('stripe', 'sk_1', namespace: 'secret');
+      await backend.write('twilio', 'sk_2', namespace: 'secret');
+
+      expect(await backend.listKeys(namespace: 'secret'), <String>[
+        'stripe',
+        'twilio',
+      ]);
+    });
+
+    test('listKeys never calls readAll — not even once', () async {
+      final api = _NoEnumerationFssApi();
+      final backend = FlutterSecureStorageBackend(api: api);
+
+      await backend.write('a', '1', namespace: 'secret');
+      await backend.listKeys(namespace: 'secret');
+      await backend.listKeys(namespace: 'secret', prefix: 'a');
+
+      // One attempt only, at first index load, to seed from a pre-existing
+      // store. Everything after reads the index.
+      expect(api.readAllCalls, 1);
+    });
+
+    test('wipeNamespace works without enumeration', () async {
+      final api = _NoEnumerationFssApi();
+      final backend = FlutterSecureStorageBackend(api: api);
+
+      await backend.write('a', '1', namespace: 'keep');
+      await backend.write('b', '2', namespace: 'drop');
+      await backend.write('c', '3', namespace: 'drop');
+
+      await backend.wipeNamespace('drop');
+
+      expect(await backend.listKeys(namespace: 'drop'), isEmpty);
+      expect(await backend.listKeys(namespace: 'keep'), <String>['a']);
+      expect(await backend.read('b', namespace: 'drop'), isNull);
+      expect(await backend.read('a', namespace: 'keep'), '1');
+    });
+
+    test('delete removes the key from the listing', () async {
+      final api = _NoEnumerationFssApi();
+      final backend = FlutterSecureStorageBackend(api: api);
+
+      await backend.write('a', '1', namespace: 'secret');
+      await backend.write('b', '2', namespace: 'secret');
+      await backend.delete('a', namespace: 'secret');
+
+      expect(await backend.listKeys(namespace: 'secret'), <String>['b']);
+    });
+
+    test('the index survives a new backend over the same store', () async {
+      final api = _NoEnumerationFssApi();
+      await FlutterSecureStorageBackend(
+        api: api,
+      ).write('stripe', 'sk_1', namespace: 'secret');
+
+      final reopened = FlutterSecureStorageBackend(api: api);
+      expect(await reopened.listKeys(namespace: 'secret'), <String>['stripe']);
+    });
+
+    test('the index entry itself is never listed', () async {
+      final api = _NoEnumerationFssApi();
+      final backend = FlutterSecureStorageBackend(api: api);
+      await backend.write('a', '1', namespace: 'secret');
+
+      // It is stored — the listing just excludes it.
+      expect(
+        await api.read(FlutterSecureStorageBackend.keyIndexEntry),
+        isNotNull,
+      );
+      // The reason it can never be listed: no `{namespace}:` delimiter, so it
+      // cannot match any namespace prefix. Guarding this with a branch instead
+      // would be a branch no input can reach.
+      expect(FlutterSecureStorageBackend.keyIndexEntry, isNot(contains(':')));
+      for (final ns in <String>[
+        'secret',
+        'default',
+        '',
+        '__appplayer_secure_key_index__',
+      ]) {
+        expect(
+          await backend.listKeys(namespace: ns),
+          isNot(contains(contains('key_index'))),
+        );
+      }
+    });
+
+    test('concurrent first writes seed the index once and keep every key',
+        () async {
+      // The race is the *first* index load, not the register that follows:
+      // without serialization two callers both find no index, both seed, and
+      // the later assignment discards what the earlier one had registered.
+      // A store whose operations actually suspend is required to expose it —
+      // a fake that completes in one microtask never interleaves.
+      final api = _SlowNoEnumerationFssApi();
+      final backend = FlutterSecureStorageBackend(api: api);
+
+      await Future.wait(<Future<void>>[
+        for (var i = 0; i < 20; i++)
+          backend.write('k$i', 'v$i', namespace: 'secret'),
+      ]);
+
+      expect((await backend.listKeys(namespace: 'secret')).length, 20);
+      expect(api.readAllCalls, 1, reason: 'the index must be seeded once');
+    });
+  });
+
+  group('keyIndexSeeded — a partial listing is distinguishable', () {
+    test('false when the store could not be enumerated at seed time', () async {
+      final backend = FlutterSecureStorageBackend(api: _NoEnumerationFssApi());
+      expect(await backend.keyIndexSeeded, isFalse);
+    });
+
+    test('true when the store could be enumerated', () async {
+      final backend = FlutterSecureStorageBackend(api: _InMemoryFssApi());
+      expect(await backend.keyIndexSeeded, isTrue);
+    });
+
+    test('pre-existing keys are adopted when enumeration works', () async {
+      final api = _InMemoryFssApi();
+      // Written before this backend ever ran — no index exists.
+      await api.write('secret:legacy', 'v');
+
+      final backend = FlutterSecureStorageBackend(api: api);
+      expect(await backend.listKeys(namespace: 'secret'), <String>['legacy']);
+      expect(await backend.keyIndexSeeded, isTrue);
+    });
+
+    test('wipeAll makes the index exhaustive again', () async {
+      final backend = FlutterSecureStorageBackend(api: _NoEnumerationFssApi());
+      expect(await backend.keyIndexSeeded, isFalse);
+
+      await backend.wipeAll();
+
+      expect(await backend.keyIndexSeeded, isTrue);
+      expect(await backend.listKeys(namespace: 'secret'), isEmpty);
+    });
+  });
 }
