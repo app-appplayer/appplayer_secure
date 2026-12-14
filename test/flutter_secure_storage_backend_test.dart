@@ -299,24 +299,26 @@ void _enumerationTests() {
       }
     });
 
-    test('concurrent first writes seed the index once and keep every key',
-        () async {
-      // The race is the *first* index load, not the register that follows:
-      // without serialization two callers both find no index, both seed, and
-      // the later assignment discards what the earlier one had registered.
-      // A store whose operations actually suspend is required to expose it —
-      // a fake that completes in one microtask never interleaves.
-      final api = _SlowNoEnumerationFssApi();
-      final backend = FlutterSecureStorageBackend(api: api);
+    test(
+      'concurrent first writes seed the index once and keep every key',
+      () async {
+        // The race is the *first* index load, not the register that follows:
+        // without serialization two callers both find no index, both seed, and
+        // the later assignment discards what the earlier one had registered.
+        // A store whose operations actually suspend is required to expose it —
+        // a fake that completes in one microtask never interleaves.
+        final api = _SlowNoEnumerationFssApi();
+        final backend = FlutterSecureStorageBackend(api: api);
 
-      await Future.wait(<Future<void>>[
-        for (var i = 0; i < 20; i++)
-          backend.write('k$i', 'v$i', namespace: 'secret'),
-      ]);
+        await Future.wait(<Future<void>>[
+          for (var i = 0; i < 20; i++)
+            backend.write('k$i', 'v$i', namespace: 'secret'),
+        ]);
 
-      expect((await backend.listKeys(namespace: 'secret')).length, 20);
-      expect(api.readAllCalls, 1, reason: 'the index must be seeded once');
-    });
+        expect((await backend.listKeys(namespace: 'secret')).length, 20);
+        expect(api.readAllCalls, 1, reason: 'the index must be seeded once');
+      },
+    );
   });
 
   group('keyIndexSeeded — a partial listing is distinguishable', () {
@@ -348,6 +350,24 @@ void _enumerationTests() {
 
       expect(await backend.keyIndexSeeded, isTrue);
       expect(await backend.listKeys(namespace: 'secret'), isEmpty);
+    });
+  });
+
+  group('macOS keychain service', () {
+    test('default keeps the plugin service, on the login keychain', () {
+      final options =
+          FlutterSecureStorageBackend.buildPlugin().mOptions.toMap();
+      expect(options['accountName'], 'flutter_secure_storage_service');
+      expect(options['useDataProtectionKeyChain'], 'false');
+    });
+
+    test('a given service reaches the plugin, still on the login keychain', () {
+      final options =
+          FlutterSecureStorageBackend.buildPlugin(
+            'app.appplayer.pro.capture',
+          ).mOptions.toMap();
+      expect(options['accountName'], 'app.appplayer.pro.capture');
+      expect(options['useDataProtectionKeyChain'], 'false');
     });
   });
 }

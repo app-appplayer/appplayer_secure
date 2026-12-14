@@ -1,3 +1,17 @@
+## [0.1.4] - 2026-12-14 - macOS keychain service name
+
+On macOS the backend stores items in the login keychain, which is not
+partitioned by App ID: items are found by service name and key. Every app on
+this backend used the plugin's default service name, so an app under a
+different App ID found another app's items and macOS stopped its start-up to
+ask the person to allow the access.
+
+- `FlutterSecureStorageBackend(macOsService: …)` and
+  `AppPlayerSecure.production(macOsKeychainService: …)` set the service name.
+- Omitted, the plugin default stays, so items already stored keep reading.
+- `FlutterSecureStorageBackend.buildPlugin` is now public so the options it
+  builds can be checked.
+
 ## [0.1.3] - 2026-08-01 - `listKeys` works on macOS
 
 `SecureStorage.listKeys` failed on macOS with `errSecParam` (`-50`) on every

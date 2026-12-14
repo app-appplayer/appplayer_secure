@@ -94,22 +94,37 @@ class FlutterSecureStorageBackend implements SecureStorageBackend {
   /// When [api] is not injected, the real flutter_secure_storage plugin is
   /// used (production path).
   /// For tests, inject an in-memory fake api.
+  ///
+  /// [macOsService] is the keychain service name on macOS. The login keychain
+  /// is not partitioned by App ID, so two apps on the same service find each
+  /// other's items and macOS asks the person to allow the access. An app
+  /// under its own App ID passes its own service name; leaving it null keeps
+  /// the plugin default, which is where existing items already live.
   FlutterSecureStorageBackend({
     FlutterSecureStorageApi? api,
     String platformLabel = 'flutter_secure_storage',
-  }) : _api = api ?? _PluginFlutterSecureStorageApi(_buildPlugin()),
+    String? macOsService,
+  }) : _api = api ?? _PluginFlutterSecureStorageApi(buildPlugin(macOsService)),
        _platformLabel = platformLabel;
 
-  // macOS uses the login keychain (useDataProtectionKeyChain: false) so
-  // that adhoc-signed dev builds can read/write keychain items without
-  // a paid signing identity. Other platforms keep plugin defaults.
-  //
-  // This is what puts multi-item enumeration out of reach — see the library
-  // doc. The trade is deliberate: without it a dev build cannot use the
-  // keychain at all.
-  static fss.FlutterSecureStorage _buildPlugin() =>
-      const fss.FlutterSecureStorage(
-        mOptions: fss.MacOsOptions(useDataProtectionKeyChain: false),
+  /// The plugin this backend drives when no api is injected.
+  ///
+  /// macOS uses the login keychain (useDataProtectionKeyChain: false) so
+  /// that adhoc-signed dev builds can read/write keychain items without
+  /// a paid signing identity. Other platforms keep plugin defaults.
+  ///
+  /// This is what puts multi-item enumeration out of reach — see the library
+  /// doc. The trade is deliberate: without it a dev build cannot use the
+  /// keychain at all.
+  static fss.FlutterSecureStorage buildPlugin([String? macOsService]) =>
+      fss.FlutterSecureStorage(
+        mOptions:
+            macOsService == null
+                ? const fss.MacOsOptions(useDataProtectionKeyChain: false)
+                : fss.MacOsOptions(
+                  useDataProtectionKeyChain: false,
+                  accountName: macOsService,
+                ),
       );
 
   @override

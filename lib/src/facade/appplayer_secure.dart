@@ -160,11 +160,16 @@ class AppPlayerSecure {
   ///
   /// **Note**: the trust chain validator is currently `InMemoryTrustChainValidator` (fingerprint matching).
   /// A real X.509 chain validator can be supplied by the caller (`trustOverride` parameter).
+  ///
+  /// [macOsKeychainService] is the macOS keychain service name for the
+  /// default storage (see `FlutterSecureStorageBackend.macOsService`); null
+  /// keeps the plugin default. Ignored when [storageOverride] is given.
   static AppPlayerSecure production({
     required AppPlayerRootCAs rootCAs,
     required sec.KeyMaterial localPrivate,
     required sec.Certificate localCert,
     sec.SecureStorage? storageOverride,
+    String? macOsKeychainService,
     sec.TrustChainValidator? trustOverride,
     sec.LocalSink? auditLocalSinkOverride,
     sec.RemoteSink? auditRemoteSink,
@@ -173,7 +178,9 @@ class AppPlayerSecure {
   }) {
     final crypto = DefaultCryptoProvider();
     final trust = trustOverride ?? InMemoryTrustChainValidator();
-    final storage = storageOverride ?? FlutterSecureStorageBackend();
+    final storage =
+        storageOverride ??
+        FlutterSecureStorageBackend(macOsService: macOsKeychainService);
     return AppPlayerSecure.init(
       rootCAs: rootCAs,
       sign: DefaultSignatureVerifier(crypto, trust),
